@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Cookie Gravity Challenge - Milk Edition</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Arial', sans-serif; background: #fdf5e6; }
+        #ui { position: absolute; top: 20px; width: 100%; text-align: center; color: #5d4037; pointer-events: none; z-index: 10; }
+        .stats { display: flex; justify-content: space-around; font-size: 1.2rem; font-weight: bold; text-shadow: 1px 1px white; }
+        
+        /* Pantallas de Fin de Juego */
+        #screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.9); 
+                  display: none; flex-direction: column; justify-content: center; align-items: center; color: #5d4037; z-index: 100; text-align: center; padding: 20px; box-sizing: border-box; }
+        
+        .coupon-box { background: #fff; color: #1a0f0a; padding: 20px; border-radius: 15px; border: 3px dashed #d2691e; margin-top: 20px; box-shadow: 0 10px 20px rgba(0,0,0,0.1); }
+        .coupon-code { font-family: 'Courier New', monospace; font-size: 1.8rem; font-weight: bold; color: #d2691e; display: block; margin: 10px 0; }
+        
+        button { padding: 15px 30px; font-size: 1.1rem; background: #d2691e; border: none; border-radius: 10px; cursor: pointer; margin-top: 25px; font-weight: bold; color: white; }
+        canvas { display: block; touch-action: none; background: radial-gradient(circle, #ffffff 0%, #f0ede9 100%); }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <div class="stats">
+        <div>GALLETAS: <span id="score">0</span> / 20</div>
+        <div>TIEMPO: <span id="timer">30</span>s</div>
+    </div>
+</div>
+
+<div id="screen">
+    <h1 id="result-title">¡RESULTADO!</h1>
+    <p id="result-msg">Mensaje de estado.</p>
+    <div id="coupon-area" style="display:none;">
+        <div class="coupon-box">
+            <span>Usa este código en la web:</span>
+            <span class="coupon-code">DOÑAMASAJUEGO</span>
+            <strong style="font-size: 1.4rem;">¡20% DE DESCUENTO!</strong>
+        </div>
+        <p style="font-size: 0.9rem; margin-top: 15px;">¡Corre a por ellas!</p>
+    </div>
+    <button onclick="location.reload()">REINTENTAR</button>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const timerEl = document.getElementById('timer');
+    const screen = document.getElementById('screen');
+    const couponArea = document.getElementById('coupon-area');
+    const resTitle = document.getElementById('result-title');
+    const resMsg = document.getElementById('result-msg');
+
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    // --- IMÁGENES ---
+    const imgMasa = new Image();
+    imgMasa.src = './img/masa.png'; 
+    const imgObjetivo = new Image();
+    imgObjetivo.src = './img/masa.png'; 
+
+    let score = 0;
+    let timeLeft = 30;
+    let isGameOver = false;
+    let isPressing = false;
+    let pointer = { x: 0, y: 0 };
+    let particles = [];
+
+    let cookie = { x: 100, y: canvas.height / 2, vx: 2, vy: 0, radius: 30, rotation: 0 };
+    let target = { x: canvas.width - 100, y: canvas.height / 2, radius: 35 };
+
+    const countdown = setInterval(() => {
+        if (isGameOver) return;
+        timeLeft--;
+        timerEl.innerText = timeLeft;
+        if (timeLeft <= 0) endGame(false);
+    }, 1000);
+
+    function endGame(win) {
+        isGameOver = true;
+        clearInterval(countdown);
+        screen.style.display = 'flex';
+        if (win) {
+            resTitle.innerText = "¡VICTORIA! 🍪";
+            resMsg.innerText = "¡Has horneado todas las galletas!";
+            couponArea.style.display = 'block';
+        } else {
+            resTitle.innerText = "¡OH NO!";
+            resMsg.innerText = "Se acabó el tiempo en la cocina.";
+        }
+    }
+
+    function update() {
+        if (isGameOver) return;
+
+        if (isPressing) {
+            let dx = pointer.x - cookie.x;
+            let dy = pointer.y - cookie.y;
+            let dist = Math.sqrt(dx*dx + dy*dy);
+            
+            // Límite de seguridad para evitar que salga volando al tocarla
+            if (dist > 15) {
+                cookie.vx += (dx / dist) * 0.7;
+                cookie.vy += (dy / dist) * 0.7;
+            }
+        }
+
+        cookie.x += cookie.vx;
+        cookie.y += cookie.vy;
+        cookie.vx *= 0.97;
+        cookie.vy *= 0.97;
+        cookie.rotation += (Math.abs(cookie.vx) + Math.abs(cookie.vy)) * 0.05;
+
+        // Rebotes con reposicionamiento forzado (Adiós a quedarse pillado)
+        if(cookie.y < cookie.radius) { cookie.y = cookie.radius; cookie.vy *= -0.7; }
+        if(cookie.y > canvas.height - cookie.radius) { cookie.y = canvas.height - cookie.radius; cookie.vy *= -0.7; }
+        if(cookie.x < cookie.radius) { cookie.x = cookie.radius; cookie.vx *= -0.7; }
+        if(cookie.x > canvas.width - cookie.radius) { cookie.x = canvas.width - cookie.radius; cookie.vx *= -0.7; }
+
+        // Colisión con la galleta objetivo
+        let distTarget = Math.hypot(target.x - cookie.x, target.y - cookie.y);
+        if(distTarget < target.radius + cookie.radius) {
+            score++;
+            scoreEl.innerText = score;
+            // Partículas de "leche"
+            for(let i=0; i<12; i++) {
+                particles.push({ x: target.x, y: target.y, vx: (Math.random()-0.5)*10, vy: (Math.random()-0.5)*10, life: 1 });
+            }
+            
+            if (score >= 20) {
+                endGame(true);
+            } else {
+                target.x = Math.random() * (canvas.width - 100) + 50;
+                target.y = Math.random() * (canvas.height - 100) + 50;
+            }
+        }
+
+        particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.life -= 0.03; });
+        particles = particles.filter(p => p.life > 0);
+    }
+
+    function draw() {
+        // Fondo efecto leche
+        ctx.fillStyle = '#fdf5e6';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        // Dibujar ondas de leche (decorativo)
+        ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+        ctx.lineWidth = 20;
+        ctx.beginPath();
+        ctx.arc(canvas.width/2, canvas.height + 100, canvas.height, 0, Math.PI*2);
+        ctx.stroke();
+
+        // Galleta Objetivo
+        ctx.save();
+        ctx.translate(target.x, target.y);
+        ctx.shadowBlur = 15; ctx.shadowColor = '#d2691e';
+        if (imgObjetivo.complete) ctx.drawImage(imgObjetivo, -target.radius, -target.radius, target.radius*2, target.radius*2);
+        ctx.restore();
+
+        // Masa Jugador
+        ctx.save();
+        ctx.translate(cookie.x, cookie.y);
+        ctx.rotate(cookie.rotation);
+        if (imgMasa.complete) ctx.drawImage(imgMasa, -cookie.radius, -cookie.radius, cookie.radius*2, cookie.radius*2);
+        ctx.restore();
+
+        // Partículas Splash
+        particles.forEach(p => {
+            ctx.globalAlpha = p.life;
+            ctx.fillStyle = 'white';
+            ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI*2); ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+
+        update();
+        requestAnimationFrame(draw);
+    }
+
+    const getPos = (e) => ({ x: e.clientX || (e.touches && e.touches[0].clientX), y: e.clientY || (e.touches && e.touches[0].clientY) });
+    window.addEventListener('mousedown', (e) => { isPressing = true; pointer = getPos(e); });
+    window.addEventListener('touchstart', (e) => { isPressing = true; pointer = getPos(e); });
+    window.addEventListener('mousemove', (e) => { if(isPressing) pointer = getPos(e); });
+    window.addEventListener('touchmove', (e) => { if(isPressing) pointer = getPos(e); });
+    window.addEventListener('mouseup', () => isPressing = false);
+    window.addEventListener('touchend', () => isPressing = false);
+
+    draw();
+</script>
+</body>
+</html>
